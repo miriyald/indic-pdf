@@ -29,3 +29,27 @@ class TeluguTest(unittest.TestCase):
     def test_reject_mixed_text(self):
         with self.assertRaises(ValueError):
             prepareTelugu('Mixed', FONT, ['తెలుగు abc'])
+
+    def test_continents(self):
+        import fitz
+        from pathlib import Path
+        from shutil import which
+        from subprocess import check_output
+        from tempfile import TemporaryDirectory
+        from telugu_continents import build
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'world.pdf'
+            expected = build(path, FONT)
+            self.assertEqual(len(set(expected)), 210)
+            with fitz.open(path) as doc:
+                self.assertEqual(len(doc), 210)
+                subsets = {f[0] for page in doc for f in page.get_fonts()
+                           if f[2] == 'TrueType'}
+                self.assertGreater(len(subsets), 1)
+                for i, page in enumerate(doc):
+                    with self.subTest(page=i+1, reader='MuPDF'):
+                        self.assertEqual(page.get_text(), expected[i] + '\n')
+            if which('pdftotext'):
+                text = check_output(['pdftotext', '-raw', str(path), '-']).decode()
+                self.assertEqual(text.split('\f'), [s+'\n' for s in expected] + [''])
