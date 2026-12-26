@@ -1300,6 +1300,10 @@ class TTFont:
             doc.delayedFonts.append(self)
         return '/%s+%d' % (state.internalName, subset)
 
+    def _unicodeSubset(self, subset):
+        """Allow generated fonts to supply logical characters for ToUnicode."""
+        return subset
+
     def addObjects(self, doc):
         """Makes  one or more PDF objects to be added to the document.  The
         caller supplies the internal name to be used (typically F1, F2, ... in
@@ -1327,7 +1331,7 @@ class TTFont:
             pdfFont.Widths = pdfdoc.PDFArray(widths)
 
             cmapStream = pdfdoc.PDFStream()
-            cmapStream.content = makeToUnicodeCMap(baseFontName, subset)
+            cmapStream.content = makeToUnicodeCMap(baseFontName, self._unicodeSubset(subset))
             if doc.compression:
                 cmapStream.filters = [pdfdoc.PDFZCompress]
             pdfFont.ToUnicode = doc.Reference(cmapStream, 'toUnicodeCMap:' + baseFontName)
