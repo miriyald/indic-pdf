@@ -13,13 +13,14 @@ class _IndicFont(TTFont):
 class IndicLanguage:
     """One horizontal script per font. Override accepts for custom repertoires."""
 
-    def __init__(self, script, language, block):
+    def __init__(self, script, language, block, block_size=128):
         self.script = script
         self.language = language
         self.block = block
+        self.block_size = block_size
 
     def accepts(self, char):
-        return (self.block <= ord(char) < self.block + 128
+        return (self.block <= ord(char) < self.block + self.block_size
                 or char in '\u200c\u200d।॥.,?!()0123456789-')
 
     def prepare(self, name, filename, lines):
@@ -40,6 +41,19 @@ ODIA = IndicLanguage('Orya', 'or', 0x0b00)
 TAMIL = IndicLanguage('Taml', 'ta', 0x0b80)
 KANNADA = IndicLanguage('Knda', 'kn', 0x0c80)
 MALAYALAM = IndicLanguage('Mlym', 'ml', 0x0d00)
+SINHALA = IndicLanguage("Sinh", "si", 0x0d80)
+THAI = IndicLanguage("Thai", "th", 0x0e00)
+LAO = IndicLanguage("Laoo", "lo", 0x0e80)
+TIBETAN = IndicLanguage("Tibt", "bo", 0x0f00, 256)
+MYANMAR = IndicLanguage("Mymr", "my", 0x1000, 160)
+KHMER = IndicLanguage("Khmr", "km", 0x1780)
+BALINESE = IndicLanguage("Bali", "ban", 0x1b00)
+JAVANESE = IndicLanguage("Java", "jv", 0xa980, 96)
+MARATHI = IndicLanguage("Deva", "mr", 0x0900)
+NEPALI = IndicLanguage("Deva", "ne", 0x0900)
+SANSKRIT = IndicLanguage("Deva", "sa", 0x0900)
+ASSAMESE = IndicLanguage("Beng", "as", 0x0980)
+BRAHMI = IndicLanguage('Brah', 'und', 0x11000)
 
 
 def _prepare(profile, name, filename, lines):
@@ -59,8 +73,8 @@ def _prepare(profile, name, filename, lines):
     entries = {}
     logical = {}
 
-    def allocate(char, parts):
-        key = char, tuple(parts)
+    def allocate(char, parts, logical_width=0):
+        key = char, tuple(parts), logical_width
         if key in entries:
             return entries[key]
         code = next(available, None)
@@ -79,7 +93,7 @@ def _prepare(profile, name, filename, lines):
             raise ValueError('Generated glyph name collision')
         font['glyf'][glyphName] = glyph
         glyph.recalcBounds(font['glyf'])
-        font['hmtx'][glyphName] = advance, glyph.xMin
+        font['hmtx'][glyphName] = logical_width, glyph.xMin
         for table in font['cmap'].tables:
             if table.isUnicode() and table.format in (4, 12):
                 table.cmap[code] = glyphName
@@ -110,9 +124,16 @@ def _prepare(profile, name, filename, lines):
             raise ValueError('Expected logical cluster order')
         result = []
         for start, end in zip(starts, starts[1:]):
-            # First code carries the outlines. Remaining codes have zero advance.
-            result.append(allocate(word[start], groups[start]))
-            result.extend(allocate(c, ()) for c in word[start+1:end])
+            parts = groups[start]
+            width = sum(part[3] for part in parts)
+            # Co-located empty glyphs can be discarded as duplicate overprints
+            # by layout-aware extractors. Share the advance, keeping all ink
+            # on the first character and preserving both cluster boundaries.
+            previous = 0
+            for i, char in enumerate(word[start:end]):
+                boundary = round(width * (i + 1) / (end - start))
+                result.append(allocate(char, parts if i == 0 else (), boundary - previous))
+                previous = boundary
         return ''.join(result)
 
     def line(text):

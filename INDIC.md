@@ -19,14 +19,18 @@ pdf.save()
 
 Prepare all lines together. Use one registration name per prepared font. Draw
 the returned strings without further shaping. They contain internal glyph codes.
-The original prepareTelugu entry point still works. The other profiles are
-HINDI, BENGALI, PUNJABI (Gurmukhi), GUJARATI, ODIA, TAMIL, KANNADA and MALAYALAM.
-For a related language, e.g. Marathi, try IndicLanguage('Deva', 'mr', 0x0900)
-with a matching font and validate the output before use.
+The original prepareTelugu entry point still works. The profiles are
+TELUGU, HINDI, BENGALI, PUNJABI (Gurmukhi), GUJARATI, ODIA, TAMIL, KANNADA,
+MALAYALAM, MARATHI, NEPALI, SANSKRIT, ASSAMESE, SINHALA, KHMER, MYANMAR,
+THAI, LAO, TIBETAN, BALINESE, JAVANESE and BRAHMI (historic script).
 
 HarfBuzz shapes each word. Dileep Miriyala's compound and invisible glyph
-approach puts each cluster's outlines on the first character and gives the
-remaining characters zero advance. The PDF ToUnicode map retains source order.
+approach puts each cluster's outlines on the first character and leaves
+the remaining glyphs empty. It divides the cluster advance among all source
+characters. This retains the total width while preventing repeated viramas at
+the same location from being discarded as duplicate overprints by Poppler.
+For example, default extraction previously returned క్గఘా for క్గ్ఘా even
+when raw extraction was exact. The PDF ToUnicode map retains source order.
 The experiment supports one horizontal script per line set, selected punctuation,
 ASCII spaces and digits. It does not implement font fallback, automatic wrapping,
 bidi layout, or unrestricted glyph counts. Word joiner splits shaping runs.
@@ -65,7 +69,7 @@ The first page switches fonts within one line and contains the Telugu sequence
 each alone and with eight vowel signs. The 972 distinct items are synthetic.
 Some scripts or fonts display explicit viramas for unusual combinations.
 The test in test_pdfbase_indic.py compares all pages with PyMuPDF and,
-if installed, Poppler in raw mode. It does not normalize the strings.
+if installed, Poppler in raw and default modes. It does not normalize the strings.
 
 The optional visual check requires Pillow with libraqm. It renders each item
 in isolation at 96 pixels per em, comparing PDF ink against direct rendering
@@ -90,3 +94,33 @@ Arabic is a negative control. Passing the Arabic tag to this LTR engine
 produced broken joining and incorrect extraction. A future RTL implementation
 needs bidi run resolution, contextual RTL shaping, glyph positioning and
 explicit tests for logical text order including mixed numbers and punctuation.
+
+## Extended Brahmic validation
+
+The nine-page specimen covers 18 scripts, 22 profiles, 32 distinct font files
+and 36 profile/font combinations. It includes the historic Brahmi block above
+U+FFFF. PDF ToUnicode destinations use UTF-16BE surrogate pairs there.
+The samples are listed in tests/brahmic_samples.py. Obtain the static Regular
+fonts from the Noto repository above and Hind and Mandali Regular from
+[Google Fonts](https://github.com/google/fonts/tree/main/ofl). Put them all in
+INDIC_FONT_DIR. To list required files and run the extended checks from the
+repository root with PyMuPDF, Poppler, and Pillow with libraqm installed, run
+
+```sh
+export PYTHONPATH="$PWD/src:$PWD/tests"
+python -c 'from brahmic_samples import samples; print(*sorted({f+"-Regular.ttf" for _,_,f,_ in samples()}), sep="\n")'
+BRAHMIC_FULL=1 python -m unittest test_pdfbase_brahmic test_pdfbase_indic test_pdfbase_telugu
+python tests/test_pdfbase_brahmic.py brahmic.pdf
+```
+
+The last command checks each sample line against a direct font rendering.
+MuPDF and Poppler raw must recover every page exactly. Default Poppler must
+recover each nonempty line exactly in order, allowing generated blank lines.
+In particular, no Unicode normalization, punctuation replacement or collapsing
+of internal spaces is performed. Layout extractors can change whitespace,
+including repeated spaces. Samples use single spaces. The scripts introduced
+here have representative examples, not exhaustive orthographic coverage.
+Font substitution, unsupported characters, accessibility and copy/paste in
+other readers require independent testing. The core path is opt-in.
+
+Arabic and Urdu remain pending. See [Arabic design proposal](ARABIC-DESIGN.md).

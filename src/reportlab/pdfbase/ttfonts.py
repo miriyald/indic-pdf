@@ -80,6 +80,7 @@ def SUBSETN(n,table=bytes.maketrans(b'0123456789',b'ABCDEFGIJK')):
 def makeToUnicodeCMap(fontname, subset):
     """Creates a ToUnicode CMap for a given subset.  See Adobe
     _PDF_Reference (ISBN 0-201-75839-3) for more information."""
+    # PDF destinations are UTF-16BE strings, including surrogate pairs.
     cmap = [
         "/CIDInit /ProcSet findresource begin",
         "12 dict begin",
@@ -95,7 +96,8 @@ def makeToUnicodeCMap(fontname, subset):
         "<00> <%02X>" % (len(subset) - 1),
         "endcodespacerange",
         "%d beginbfchar" % len(subset)
-        ] + ["<%02X> <%04X>" % (i,v) for i,v in enumerate(subset)] + [
+        ] + ["<%02X> <%s>" % (i, chr(v).encode('utf-16-be').hex().upper())
+             for i, v in enumerate(subset)] + [
         "endbfchar",
         "endcmap",
         "CMapName currentdict /CMap defineresource pop",

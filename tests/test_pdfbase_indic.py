@@ -61,3 +61,7 @@ class IndicTest(unittest.TestCase):
             if shutil.which('pdftotext'):
                 raw = subprocess.check_output(['pdftotext', '-raw', str(path), '-'])
                 self.assertEqual(raw.decode(), '\f'.join(expected) + '\f')
+                layout = subprocess.check_output(['pdftotext', str(path), '-']).decode()
+                pages = layout.removesuffix('\f').split('\f')
+                self.assertEqual([[s for s in p.split('\n') if s] for p in pages],
+                                 [p.split('\n')[:-1] for p in expected])
