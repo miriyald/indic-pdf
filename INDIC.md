@@ -50,3 +50,43 @@ python tests/telugu_continents.py "$TELUGU_TTF" world.pdf
 The generator also writes world.txt with form feeds between pages. Its 210
 worksheets pair seven continents across ten themes using 70 reusable facts.
 The test compares exact text page by page and checks for multiple font subsets.
+
+## Compact stress tests
+
+With the same environment, run the following from the repository root.
+
+```sh
+python tests/indic_stress.py clusters.pdf
+python tests/indic_visual.py
+```
+
+The first page switches fonts within one line and contains the Telugu sequence
+క్గా క్గ్ఘా క్చ్తి. Each subsequent page exercises 12 consonant clusters,
+each alone and with eight vowel signs. The 972 distinct items are synthetic.
+Some scripts or fonts display explicit viramas for unusual combinations.
+The test in test_pdfbase_indic.py compares all pages with PyMuPDF and,
+if installed, Poppler in raw mode. It does not normalize the strings.
+
+The optional visual check requires Pillow with libraqm. It renders each item
+in isolation at 96 pixels per em, comparing PDF ink against direct rendering
+with the original font. It tolerates three pixels of displacement and fails
+above one percent unmatched ink. Both renderers rely on HarfBuzz shaping.
+This checks PDF glyph placement, not linguistic validity.
+
+## Related script investigation
+
+Add NotoSans{Sinhala,Khmer,Myanmar,Thai,Arabic}-Regular.ttf and run
+`python tests/complex_probe.py probes` with Poppler and libraqm installed.
+The output contains one source sample per script, two selectable PDFs per
+sample, extractions, and a visual comparison. The baseline uses forced
+ReportLab shapeStr without an additional bidi layout engine.
+
+On the tested fonts both readers reported discrepancies for all five stock
+samples. Sinhala and Khmer produced private-use characters, Myanmar reordered
+a mark, and Thai changed a vowel sequence. The Indic approach recovered these
+four samples. These probes do not establish full script support.
+
+Arabic is a negative control. Passing the Arabic tag to this LTR engine
+produced broken joining and incorrect extraction. A future RTL implementation
+needs bidi run resolution, contextual RTL shaping, glyph positioning and
+explicit tests for logical text order including mixed numbers and punctuation.

@@ -40,3 +40,24 @@ class IndicTest(unittest.TestCase):
         pdf.save()
         with fitz.open(stream=buf.getvalue(), filetype='pdf') as doc:
             self.assertEqual(doc[0].get_text(), ''.join(s + '\n' for _, _, s in SAMPLES))
+
+    @unittest.skipUnless(os.getenv('INDIC_FONT_DIR'), 'Set INDIC_FONT_DIR')
+    def test_extreme_clusters(self):
+        import fitz
+        import shutil
+        import subprocess
+        from tempfile import TemporaryDirectory
+        from indic_stress import build, corpus
+
+        for _, label, _, rows in corpus():
+            self.assertEqual(len(set(' '.join(rows).split())), 108, label)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'clusters.pdf'
+            expected = build(path)
+            self.assertIn('క్గా క్గ్ఘా క్చ్తి', expected[0])
+            self.assertEqual(len(expected), 10)
+            with fitz.open(path) as doc:
+                self.assertEqual([p.get_text() for p in doc], expected)
+            if shutil.which('pdftotext'):
+                raw = subprocess.check_output(['pdftotext', '-raw', str(path), '-'])
+                self.assertEqual(raw.decode(), '\f'.join(expected) + '\f')
