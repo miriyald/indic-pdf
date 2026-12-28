@@ -1,6 +1,6 @@
 # Arabic PDF text preservation proposal
 
-Status: design only. Arabic and Urdu implementation remain pending.
+Status: [Arabic-only word PoC](demos/arabic/README.md) available. Paragraph bidi and Urdu remain pending.
 
 ## Acceptance criteria
 

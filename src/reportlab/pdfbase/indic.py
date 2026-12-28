@@ -56,7 +56,7 @@ ASSAMESE = IndicLanguage("Beng", "as", 0x0980)
 BRAHMI = IndicLanguage('Brah', 'und', 0x11000)
 
 
-def _prepare(profile, name, filename, lines):
+def _prepare(profile, name, filename, lines, encode_run=None):
     from functools import lru_cache
     import uharfbuzz as hb
     from fontTools.ttLib import TTFont as Font
@@ -139,8 +139,11 @@ def _prepare(profile, name, filename, lines):
     def line(text):
         return ' '.join(map(shape, text.split(' ')))
 
-    encoded = [allocate('\u2060', ()).join(map(line, s.split('\u2060')))
-               if '\u2060' in s else line(s) for s in lines]
+    if encode_run is not None:
+        encoded = [encode_run(shaper, allocate, s) for s in lines]
+    else:
+        encoded = [allocate('\u2060', ()).join(map(line, s.split('\u2060')))
+                   if '\u2060' in s else line(s) for s in lines]
     # Distinct face names prevent ReportLab from reusing another generated font.
     identity = sha256(data + repr(entries).encode()).hexdigest()[:20]
     for record in font['name'].names:
