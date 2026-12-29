@@ -4,6 +4,10 @@ import path from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {createCanvas} from '@napi-rs/canvas';
 
+const variant = process.env.RTL_WORKER ? 'patched' : 'pdfjs';
+if (process.env.RTL_WORKER) {
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./rtl.worker.mjs', import.meta.url).href;
+}
 globalThis.pdfjsLib = pdfjs;
 globalThis.document = {createElement: () => ({style: {}}), documentElement: {style: {}}};
 globalThis.window = globalThis;
@@ -20,7 +24,7 @@ async function find(doc, query) {
     const timeout = setTimeout(() => reject(Error('Find timeout: '+query)), 10000);
     eventBus.on('updatefindmatchescount', () => {
       clearTimeout(timeout);
-      resolve(Array.from(controller.pageMatches, hits => hits?.length ?? 0));
+      resolve(Array.from(controller.pageMatches, hits => hits ?? []));
     });
     eventBus.dispatch('find', {query, type: '', caseSensitive: true, entireWord: false,
       matchDiacritics: true, findPrevious: false, highlightAll: true});
@@ -39,14 +43,21 @@ for (const folder of process.argv.slice(2)) {
     const viewport = page.getViewport({scale: 2});
     const canvas = createCanvas(viewport.width, viewport.height);
     await page.render({canvasContext: canvas.getContext('2d'), viewport}).promise;
-    fs.writeFileSync(path.join(folder,'pdfjs-'+i+'.png'),canvas.toBuffer('image/png'));
+    fs.writeFileSync(path.join(folder,variant+'-'+i+'.png'),canvas.toBuffer('image/png'));
     const {items} = await page.getTextContent();
     const lines = items.map(x=>x.str+(x.hasEOL?'\n':'')).join('').trimEnd().split('\n');
     result.pages.push({lines, exact: expected.filter((s,j)=>lines[j]===s).length});
   }
-  for (const query of expected) result.find.push({query, hits: await find(doc,query)});
+  let offset = 0;
+  for (const query of expected) {
+    const positions = await find(doc,query);
+    result.find.push({query, positions, expectedOffset: offset,
+                      located: positions.map(matches=>matches.includes(offset))});
+    // PDF.js indexes the concatenated text items without synthetic EOLs.
+    offset += query.length;
+  }
   result.control = await find(doc, result.pages[0].lines[0]);
-  fs.writeFileSync(path.join(folder,'pdfjs.json'),JSON.stringify(result,null,2));
-  console.log(folder, result.pages.map(p=>p.exact),result.find.map(q=>q.hits));
+  fs.writeFileSync(path.join(folder,variant+'.json'),JSON.stringify(result,null,2));
+  console.log(folder, result.pages.map(p=>p.exact),result.find.flatMap(q=>q.located).filter(Boolean).length);
   await task.destroy();
 }

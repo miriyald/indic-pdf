@@ -18,14 +18,15 @@ def measure(folder):
         content = b''.join(page.read_contents() for page in doc)
         result = dict(file_bytes=path.stat().st_size, decoded_fonts=fontfiles,
                       decoded_content=len(content),
-                      position_step_bytes=len(re.findall(rb'\b100 ',content))*4)
+                      position_step_bytes=sum(len(t) for a in re.findall(rb'\[(.*?)\] TJ', content)
+                                              for t in re.findall(rb'(?<!\S)\d+ ', a)))
         for i,page in enumerate(doc):
             pix = page.get_pixmap(matrix=fitz.Matrix(2,2),colorspace=fitz.csGRAY)
             ref = Image.frombytes('L',(pix.width,pix.height),pix.samples)
             bitmap = engine[i].render(scale=2)
             images = {'PDFium':bitmap.to_pil().convert('L'),
                       'PDF.js':Image.open(folder/f'pdfjs-{i+1}.png').convert('L')}
-            rows = 14 if folder.name in ('short','phrases') else 6
+            rows = 14 if folder.name in ('short','phrases') else (10 if folder.name == 'Mixed' else 6)
             for name,img in images.items():
                 errors = []
                 for j in range(rows):

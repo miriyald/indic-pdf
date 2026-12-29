@@ -30,7 +30,7 @@ const get=id=>document.getElementById(id);
 for(const id of Object.keys(tests))get('caseList').add(new Option(id+'/words.pdf',id));
 function selectTest(){
  const [fonts,text]=tests[get('caseList').value];
- get('fonts').textContent='Page 1 uses '+fonts[0]+'. Page 2 uses '+fonts[1]+'.';
+ get('fonts').textContent='Page 1 uses '+fonts[0]+(fonts[1]?'. Page 2 uses '+fonts[1]:'')+'.';
  get('source').textContent=text;get('paste').value='';check()
 }
 const describe=c=>c===undefined?'end of text':'U+'+c.codePointAt(0).toString(16).toUpperCase().padStart(4,'0');
@@ -49,6 +49,8 @@ if __name__=='__main__':
     arabic=['Noto Sans Arabic','Noto Naskh Arabic']
     families={'phrases':arabic,'short':arabic,'Urdu':['Noto Nastaliq Urdu',arabic[1]],
               'Persian':arabic,'Hebrew':['Noto Sans Hebrew','Noto Serif Hebrew']}
+    if (root/'Mixed'/'source.txt').exists():
+        families['Mixed'] = ['DejaVu Sans']
     data={k:[v,(root/k/'source.txt').read_text(encoding='utf8').removesuffix('\n')]
           for k,v in families.items()}
     (root/'Acrobat-check.html').write_text(

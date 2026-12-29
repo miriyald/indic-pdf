@@ -1,4 +1,5 @@
 # Right-to-left PDF verification
+See [current worker and generator results](WORKER.md) for the follow-up. The results below are the earlier baseline.
 
 ## Adobe Acrobat Reader is the primary pending check
 

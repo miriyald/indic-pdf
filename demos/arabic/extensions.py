@@ -29,7 +29,15 @@ SAMPLES = [
 def run(root, label, script, language, fonts, lines):
     def encode(shaper, allocate, line):
         words = []
-        for word in line.split(' '):
+        # A lone RTL letter can switch the reader's inferred run direction.
+        # Keep it with its neighbour, preserving the intervening space.
+        groups = []
+        for token in line.split(' '):
+            if groups and (len(token) == 1 or len(groups[-1]) == 1):
+                groups[-1] += ' ' + token
+            else:
+                groups.append(token)
+        for word in groups:
             parts, width = _shape(shaper, word, script, language)
             words.append(allocate(word, parts, width))
         return ' '.join(words)

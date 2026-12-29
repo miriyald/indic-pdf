@@ -189,6 +189,9 @@ def drawArabicWords(canvas, font, codes, right, baseline, size):
     source = []
     items = []
     previous = 0
+    # Some Nastaliq fonts have unusually narrow spaces. Avoid accidental
+    # inferred word breaks when advancing between explicit space codes.
+    step = max(1, min(100, int(font.stringWidth(' ', 1000) / 3)))
     for code, byte in zip(codes, data):
         value = ' ' if code == ' ' else font.logical[ord(code)]
         source.append(chr(value) if isinstance(value, int) else value)
@@ -198,8 +201,8 @@ def drawArabicWords(canvas, font, codes, right, baseline, size):
         else:
             # Move from the end of the previous word to the next word's
             # left edge. Keep steps below pypdf's inferred-space threshold.
-            steps, remainder = divmod(previous + width, 100)
-            items.extend(['100'] * steps)
+            steps, remainder = divmod(previous + width, step)
+            items.extend([str(step)] * steps)
             if remainder:
                 items.append(str(remainder))
         items.append('<%02X>' % byte)
