@@ -28,3 +28,22 @@ class ArabicTest(unittest.TestCase):
         self.assertEqual(codes[0], codes[1])
         self.assertNotEqual(codes[2], codes[3])
         self.assertEqual([font.logical[ord(c)] for c in codes], lines)
+
+    @unittest.skipUnless(os.getenv('ARABIC_TTF'), 'Set ARABIC_TTF to a static Arabic font')
+    def test_selective_reuse(self):
+        from itertools import product
+        from reportlab.pdfbase.arabic_poc import prepareArabicClusters
+        path = os.environ['ARABIC_TTF']
+        single, _ = prepareArabicClusters('Single', path, ['س'])
+        self.assertEqual(single.generatedOutlines, 0)
+        self.assertEqual(single.logical, {})
+        words = ['سلام', 'لا', 'شَّ', 'شَّ', 'السَّلَامُ', 'عَلَيْكُمْ']
+        small, _ = prepareArabicClusters('Words', path, words)
+        lines = [' '.join(group) for group in product(words, repeat=4)]
+        large, rows = prepareArabicClusters('Phrases', path, lines)
+        self.assertEqual(len(small.logical), len(large.logical))
+        self.assertEqual(small.generatedOutlines, large.generatedOutlines)
+        self.assertLessEqual(large.generatedOutlines - large.generatedCompounds, 1)
+        for row, line in zip(rows, lines):
+            decoded = ''.join(chr(large.logical.get(ord(c), ord(c))) for c, _, _ in row)
+            self.assertEqual(decoded, line)

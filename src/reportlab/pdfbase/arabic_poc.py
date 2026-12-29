@@ -106,3 +106,65 @@ def drawArabicLine(canvas, font, code, right, baseline, size):
             canvas.addLiteral('EMC')
     finally:
         canvas.restoreState()
+
+
+def _selective(shaper, allocate, line):
+    """Store text in logical order, position outlines from the shaped run."""
+    import uharfbuzz as hb
+    for word in line.split(' '):
+        _validate(word)
+    buf = hb.Buffer()
+    buf.add_str(line)
+    buf.direction, buf.script, buf.language = 'rtl', 'Arab', 'ar'
+    buf.cluster_level = hb.BufferClusterLevel.MONOTONE_CHARACTERS
+    hb.shape(shaper, buf)
+    groups = {}
+    pen = 0
+    for glyph, pos in zip(buf.glyph_infos, buf.glyph_positions):
+        if not glyph.codepoint:
+            raise ValueError('Missing Arabic glyph')
+        origin, parts = groups.setdefault(glyph.cluster, (pen, []))
+        parts.append((glyph.codepoint, pos.x_offset, pos.y_offset, pos.x_advance))
+        pen += pos.x_advance
+
+    scale = shaper.face.upem
+    starts = sorted(groups) + [len(line)]
+    if starts[0] != 0:
+        raise ValueError('Incomplete shaping result')
+    cells = []
+    for start, end in zip(starts, starts[1:]):
+        origin, parts = groups[start]
+        width = sum(p[3] for p in parts)
+        # Factor out translation. Only the relative geometry of a merged
+        # group belongs in the font, never its position in this line.
+        _, dx, dy, _ = parts[0]
+        ink = [(gid, x-dx, y-dy, advance) for gid, x, y, advance in parts]
+        if len(ink) == 1:
+            ink = [(ink[0][0], 0, 0, 0)]
+            width = 0  # Use the existing glyph's native metrics.
+        code = allocate(line[start], ink, width)
+        cells.append((code, (origin + dx - pen) / scale, dy / scale))
+        # Only a many-to-one or reordered group needs extra logical cells.
+        for char in line[start+1:end]:
+            cells.append((allocate(char, ()), (origin - pen) / scale, 0))
+    return cells
+
+
+def prepareArabicClusters(name, filename, lines):
+    """Return a font and positioned codes. Only ambiguous groups need new ink."""
+    return _prepare(None, name, filename, lines, encode_run=_selective, reuse_outlines=True)
+
+
+def drawArabicClusters(canvas, font, cells, right, baseline, size):
+    canvas.saveState()
+    try:
+        canvas.setFont(font.fontName, size)
+        text = ''.join(chr(font.logical.get(ord(c), ord(c))) for c, _, _ in cells)
+        canvas.addLiteral('/Span << /ActualText <FEFF%s> >> BDC' % text.encode('utf-16-be').hex())
+        try:
+            for code, x, y in cells:
+                canvas.drawString(right + x*size, baseline + y*size, code)
+        finally:
+            canvas.addLiteral('EMC')
+    finally:
+        canvas.restoreState()

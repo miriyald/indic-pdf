@@ -45,6 +45,13 @@ def verify(folder):
         raise AssertionError('Default Poppler content changed beyond known wrappers')
     check_ink(folder/'logical.pdf')
     verify_line(folder)
+    selective = json.loads((folder/'extraction.json').read_text())['selective']
+    for reader in ('MuPDF', 'PDFium'):
+        if [s.splitlines() for s in selective['readers'][reader]] != [LINES]*len(FONTS):
+            raise AssertionError(reader + ' selective mismatch')
+    if selective['search'] != [[True]*len(LINES)] * len(FONTS):
+        raise AssertionError('Selective MuPDF search failed')
+    check_ink(folder/'selective.pdf')
 
 
 def check_ink(filename):

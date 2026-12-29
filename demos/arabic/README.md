@@ -73,3 +73,33 @@ diagnostic. This proof of concept accepts Arabic words separated by single
 ASCII spaces. Mixed scripts, punctuation, numbers, paragraph bidi, automatic
 wrapping and Urdu remain outside scope. The next experiment should isolate
 how readers group positioned operators before extending to bidi paragraphs.
+
+## Selective cluster experiment
+
+Open selective.pdf to test reuse. Call prepareArabicClusters with a font name,
+TTF file and list of Arabic lines. Register the returned font and pass each
+positioned row to drawArabicClusters(canvas, font, row, right, baseline, size).
+
+HarfBuzz shapes the entire RTL run with monotone character clusters. Ordinary
+RTL direction is handled by positioning. Source order is preserved in the PDF
+operations. A nominal single glyph uses the original font character directly.
+Contextual forms receive reusable codes for the same outline. Only a group
+with multiple glyphs at a single cluster index receives a compound. When a
+group spans multiple input characters, its remaining codes point to a shared
+empty glyph. Absolute offsets are applied at draw time and do not affect
+the outline cache. ActualText is emitted per line, so content bytes still
+grow with text length even when font mappings stay fixed.
+
+Run `python demos/arabic/scale.py` with the same environment. It compares the
+14 samples with all 2744 ordered triples in temporary in-memory PDFs. Each
+font had 33 extra character codes at both sizes, including contextual aliases.
+Noto Sans Arabic used three new compounds and one empty glyph. Noto Naskh
+Arabic used only one empty glyph. The complete embedded ToUnicode tables
+(including reserved entries) had 144 and 143 entries respectively. Each PDF
+used one TrueType subset. New vocabulary and new shaping contexts can still
+require new codes. This experiment tests reuse, not a fixed global limit.
+
+On the original 28 samples, rendering, MuPDF search and extraction, and
+PDFium extraction passed. pypdf split the characters. Poppler reversed
+the payload inside direction markers. Keep line.pdf for comparison with
+readers that require the full line mapping.

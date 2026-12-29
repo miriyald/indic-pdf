@@ -56,7 +56,7 @@ ASSAMESE = IndicLanguage("Beng", "as", 0x0980)
 BRAHMI = IndicLanguage('Brah', 'und', 0x11000)
 
 
-def _prepare(profile, name, filename, lines, encode_run=None):
+def _prepare(profile, name, filename, lines, encode_run=None, reuse_outlines=False):
     from functools import lru_cache
     import uharfbuzz as hb
     from fontTools.ttLib import TTFont as Font
@@ -68,17 +68,43 @@ def _prepare(profile, name, filename, lines, encode_run=None):
         raise ValueError('Expected static TrueType outlines')
     shaper = hb.Font(hb.Face(data))
     names = font.getGlyphOrder()[:]
+    cmap = font.getBestCmap()
     available = iter(c for c in range(0xe000, 0xf900)
-                     if c not in font.getBestCmap())
+                     if c not in cmap)
     entries = {}
     logical = {}
+
+    original = dict(cmap) if reuse_outlines else None
+    outlines = {}
 
     def allocate(char, parts, logical_width=0):
         key = char, tuple(parts), logical_width
         if key in entries:
             return entries[key]
+        glyphName = None
+        if reuse_outlines:
+            if len(parts) == 1:
+                glyphName = names[parts[0][0]]
+                if original.get(ord(char)) == glyphName:
+                    return char
+            else:
+                glyphName = outlines.get((tuple(parts), logical_width))
         code = next(available, None)
-        if code is None or len(font.getGlyphOrder()) >= 65535:
+        if code is None:
+            raise ValueError('Indic code capacity exceeded')
+        if glyphName is None:
+            glyphName = build_outline(code, parts, logical_width)
+            if reuse_outlines:
+                outlines[tuple(parts), logical_width] = glyphName
+        for table in font['cmap'].tables:
+            if table.isUnicode() and table.format in (4, 12):
+                table.cmap[code] = glyphName
+        logical[code] = ord(char) if len(char) == 1 else char
+        entries[key] = chr(code)
+        return entries[key]
+
+    def build_outline(code, parts, logical_width):
+        if len(font.getGlyphOrder()) >= 65535:
             raise ValueError('Indic glyph capacity exceeded')
         pen = TTGlyphPen(font['glyf'])
         advance = 0
@@ -94,12 +120,7 @@ def _prepare(profile, name, filename, lines, encode_run=None):
         font['glyf'][glyphName] = glyph
         glyph.recalcBounds(font['glyf'])
         font['hmtx'][glyphName] = logical_width, glyph.xMin
-        for table in font['cmap'].tables:
-            if table.isUnicode() and table.format in (4, 12):
-                table.cmap[code] = glyphName
-        logical[code] = ord(char) if len(char) == 1 else char
-        entries[key] = chr(code)
-        return entries[key]
+        return glyphName
 
     @lru_cache(maxsize=8192)
     def shape(word):
@@ -154,4 +175,7 @@ def _prepare(profile, name, filename, lines, encode_run=None):
     stream.seek(0)
     result = _IndicFont(name, stream, shapable=False)
     result.logical = logical
+    if reuse_outlines:
+        result.generatedOutlines = len(outlines)
+        result.generatedCompounds = sum(bool(parts) for parts, _ in outlines)
     return result, encoded

@@ -8,7 +8,8 @@ import pypdfium2 as pdfium
 from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics, ttfonts
 from reportlab.pdfbase.arabic_poc import (prepareArabic, drawArabicRight,
-                                              prepareArabicLines, drawArabicLine)
+                                              prepareArabicLines, drawArabicLine,
+                                              prepareArabicClusters, drawArabicClusters)
 from reportlab.pdfgen.canvas import Canvas
 
 LINES = ['سلام', 'لا', 'لَا', 'العَرَبِيَّة', 'السَّلَامُ عَلَيْكُمْ',
@@ -29,7 +30,7 @@ def build(output, mode):
             pdfmetrics.registerFont(font)
             rows = [ttfonts.shapeStr(line, name, SIZE, force=True) for line in LINES]
         else:
-            prepare = prepareArabicLines if mode == 'line' else prepareArabic
+            prepare = {'line': prepareArabicLines, 'selective': prepareArabicClusters}.get(mode, prepareArabic)
             font, rows = prepare(name, path, LINES)
             pdfmetrics.registerFont(font)
         doc.bookmarkPage(name)
@@ -40,7 +41,9 @@ def build(output, mode):
         for i, row in enumerate(rows):
             y = 792 - 56*i
             doc.line(48, y-21, 512, y-21)
-            if mode == 'line':
+            if mode == 'selective':
+                drawArabicClusters(doc, font, row, 502, y, SIZE)
+            elif mode == 'line':
                 drawArabicLine(doc, font, row, 502, y, SIZE)
             elif mode in ('logical', 'actualtext'):
                 if mode == 'actualtext':
@@ -83,6 +86,6 @@ if __name__ == '__main__':
     import sys
     folder = Path(sys.argv[1])
     folder.mkdir(exist_ok=True, parents=True)
-    data = {mode: analyze(folder, mode) for mode in ['stock', 'visual', 'actualtext', 'logical', 'line']}
+    data = {mode: analyze(folder, mode) for mode in ['stock', 'visual', 'actualtext', 'logical', 'line', 'selective']}
     (folder/'source.txt').write_text('\n'.join(LINES)+'\n', encoding='utf8')
     (folder/'extraction.json').write_text(json.dumps(data, indent=2), encoding='utf8')
