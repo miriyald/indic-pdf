@@ -103,3 +103,30 @@ On the original 28 samples, rendering, MuPDF search and extraction, and
 PDFium extraction passed. pypdf split the characters. Poppler reversed
 the payload inside direction markers. Keep line.pdf for comparison with
 readers that require the full line mapping.
+
+## Arabic accuracy checks
+
+Use the environment above. Run `python demos/arabic/accuracy.py output`
+to generate two two-page PDFs, the original strings, and JSON evidence.
+Append `--strict` to fail on outstanding native extraction or highlight errors.
+The check deliberately remains incomplete until those errors are resolved.
+
+The words variant uses one compound per shaped word, explicit space codes,
+a single TJ operator per line and logical ActualText. One operation keeps
+PDFium's selection geometry across the line. Separate word mappings avoid
+zero-width MuPDF search rectangles on the second word. One font subset per
+line is required. Only short unidirectional Arabic lines are supported.
+
+The two fonts cover 28 distinct samples, 56 line checks and 146 word
+occurrences. No mark normalization, string reversal or bidi-control stripping
+is used. Source comparisons split platform line endings. Poppler -bbox is
+parsed as XML and reports text for each span. That does not verify word-level
+XML geometry. Default and raw pdftotext output remain separate failures.
+
+MuPDF hits are checked against the expected row and word edges from the
+reference font. PDFium searches check the exact character index and length,
+then check whether a highlight center falls inside the expected word and
+row. This is weaker than testing exact rectangle edges. In Noto Sans Arabic,
+the highlight for يا in صباح الخير يا صديقي misses this criterion. The reader
+still finds the correct text offset. Search for arbitrary substrings inside
+one compound, clipboard behavior and accessibility remain unverified.

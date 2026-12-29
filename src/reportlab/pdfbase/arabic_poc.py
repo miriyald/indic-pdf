@@ -168,3 +168,43 @@ def drawArabicClusters(canvas, font, cells, right, baseline, size):
             canvas.addLiteral('EMC')
     finally:
         canvas.restoreState()
+
+
+def prepareArabicWords(name, filename, lines):
+    """Encode each word with a sequence mapping and preserve explicit spaces."""
+    def encode(shaper, allocate, line):
+        return ' '.join(_encode_line(shaper, allocate, w) for w in line.split(' '))
+
+    return _prepare(None, name, filename, lines, encode_run=encode)
+
+
+def drawArabicWords(canvas, font, codes, right, baseline, size):
+    """Keep the whole line in one TJ operation for PDFium hit geometry."""
+    from reportlab.lib.rl_accel import fp_str
+    chunks = font.splitString(codes, canvas._doc)
+    if len(chunks) != 1:
+        raise ValueError('This experiment requires a line within one font subset')
+    subset, data = chunks[0]
+    resource = font.getSubsetInternalName(subset, canvas._doc)
+    source = []
+    items = []
+    previous = 0
+    for code, byte in zip(codes, data):
+        value = ' ' if code == ' ' else font.logical[ord(code)]
+        source.append(chr(value) if isinstance(value, int) else value)
+        width = round(font.stringWidth(code, 1000))
+        if not items:
+            x = right - width * size / 1000
+        else:
+            # Move from the end of the previous word to the next word's
+            # left edge. Keep steps below pypdf's inferred-space threshold.
+            steps, remainder = divmod(previous + width, 100)
+            items.extend(['100'] * steps)
+            if remainder:
+                items.append(str(remainder))
+        items.append('<%02X>' % byte)
+        previous = width
+    actual = ''.join(source).encode('utf-16-be').hex()
+    canvas.addLiteral('/Span << /ActualText <FEFF%s> >> BDC' % actual)
+    canvas.addLiteral('BT %s %s Tf 1 0 0 1 %s Tm [%s] TJ ET EMC' %
+                      (resource, fp_str(size), fp_str(x, baseline), ' '.join(items)))

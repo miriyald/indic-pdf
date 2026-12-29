@@ -54,7 +54,7 @@ def verify(folder):
     check_ink(folder/'selective.pdf')
 
 
-def check_ink(filename):
+def check_ink(filename, lines=LINES):
     with fitz.open(filename) as doc:
         if len(doc) != len(FONTS):
             raise AssertionError('Unexpected PDF page count')
@@ -62,7 +62,7 @@ def check_ink(filename):
             path = Path(os.environ['INDIC_FONT_DIR']) / (family+'-Regular.ttf')
             font = ImageFont.truetype(str(path), SIZE*4, layout_engine=ImageFont.Layout.RAQM)
             errors = []
-            for i, line in enumerate(LINES):
+            for i, line in enumerate(lines):
                 y = 60 + 56*i
                 clip = fitz.Rect(0, y-34, 560, y+19)
                 pix = page.get_pixmap(matrix=fitz.Matrix(4,4), colorspace=fitz.csGRAY, clip=clip)

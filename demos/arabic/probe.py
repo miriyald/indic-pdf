@@ -1,4 +1,5 @@
 """Run with the source tree on PYTHONPATH and two TTF files in INDIC_FONT_DIR."""
+from hashlib import sha256
 import json
 import os
 import subprocess
@@ -9,7 +10,8 @@ from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics, ttfonts
 from reportlab.pdfbase.arabic_poc import (prepareArabic, drawArabicRight,
                                               prepareArabicLines, drawArabicLine,
-                                              prepareArabicClusters, drawArabicClusters)
+                                              prepareArabicClusters, drawArabicClusters,
+                                              prepareArabicWords, drawArabicWords)
 from reportlab.pdfgen.canvas import Canvas
 
 LINES = ['سلام', 'لا', 'لَا', 'العَرَبِيَّة', 'السَّلَامُ عَلَيْكُمْ',
@@ -19,19 +21,19 @@ FONTS = ['NotoSansArabic', 'NotoNaskhArabic']
 SIZE = 22
 
 
-def build(output, mode):
+def build(output, mode, lines=LINES):
     doc = Canvas(str(output), pagesize=(560, 852))
     doc.setTitle('Arabic / '+mode)
     for family in FONTS:
-        name = mode + family
+        name = mode + family + sha256('\n'.join(lines).encode()).hexdigest()[:12]
         path = Path(os.environ['INDIC_FONT_DIR']) / (family + '-Regular.ttf')
         if mode == 'stock':
             font = ttfonts.TTFont(name, str(path))
             pdfmetrics.registerFont(font)
-            rows = [ttfonts.shapeStr(line, name, SIZE, force=True) for line in LINES]
+            rows = [ttfonts.shapeStr(line, name, SIZE, force=True) for line in lines]
         else:
-            prepare = {'line': prepareArabicLines, 'selective': prepareArabicClusters}.get(mode, prepareArabic)
-            font, rows = prepare(name, path, LINES)
+            prepare = {'words': prepareArabicWords, 'line': prepareArabicLines, 'selective': prepareArabicClusters}.get(mode, prepareArabic)
+            font, rows = prepare(name, path, lines)
             pdfmetrics.registerFont(font)
         doc.bookmarkPage(name)
         doc.addOutlineEntry(family, name)
@@ -41,13 +43,15 @@ def build(output, mode):
         for i, row in enumerate(rows):
             y = 792 - 56*i
             doc.line(48, y-21, 512, y-21)
-            if mode == 'selective':
+            if mode == 'words':
+                drawArabicWords(doc, font, row, 502, y, SIZE)
+            elif mode == 'selective':
                 drawArabicClusters(doc, font, row, 502, y, SIZE)
             elif mode == 'line':
                 drawArabicLine(doc, font, row, 502, y, SIZE)
             elif mode in ('logical', 'actualtext'):
                 if mode == 'actualtext':
-                    actual = LINES[i].encode('utf-16-be').hex()
+                    actual = lines[i].encode('utf-16-be').hex()
                     doc.addLiteral('/Span << /ActualText <FEFF%s> >> BDC' % actual)
                 drawArabicRight(doc, font, row, 502, y, SIZE)
                 if mode == 'actualtext':
@@ -60,12 +64,12 @@ def build(output, mode):
     doc.save()
 
 
-def analyze(folder, mode):
+def analyze(folder, mode, lines=LINES):
     path = folder / (mode+'.pdf')
-    build(path, mode)
+    build(path, mode, lines)
     with fitz.open(path) as doc:
         readers = {'MuPDF': [page.get_text() for page in doc]}
-        hits = [[bool(page.search_for(s)) for s in LINES] for page in doc]
+        hits = [[bool(page.search_for(s)) for s in lines] for page in doc]
     readers['pypdf'] = [page.extract_text() for page in PdfReader(path).pages]
     with pdfium.PdfDocument(str(path)) as doc:
         readers['PDFium'] = [page.get_textpage().get_text_range() for page in doc]
@@ -76,8 +80,8 @@ def analyze(folder, mode):
     for reader, pages in readers.items():
         for family, page in zip(FONTS, pages):
             rows = [s for s in page.splitlines() if s]
-            exact = sum(a == b for a,b in zip(rows, LINES)) if len(rows) == len(LINES) else None
-            wrapped = rows == ['\u202b' + s + '\u202c' for s in LINES]
+            exact = sum(a == b for a,b in zip(rows, lines)) if len(rows) == len(lines) else None
+            wrapped = rows == ['\u202b' + s + '\u202c' for s in lines]
             print(mode, reader, family, 'lines', len(rows), 'exact', exact, 'wrapped', wrapped)
     return dict(readers=readers, search=hits)
 
