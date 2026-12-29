@@ -13,12 +13,12 @@ def _validate(word):
         raise ValueError('Mixed directions and punctuation are outside this PoC')
 
 
-def _shape(shaper, word):
+def _shape(shaper, word, script='Arab', language='ar'):
     import uharfbuzz as hb
 
     buf = hb.Buffer()
     buf.add_str(word)
-    buf.direction, buf.script, buf.language = 'rtl', 'Arab', 'ar'
+    buf.direction, buf.script, buf.language = 'rtl', script, language
     hb.shape(shaper, buf)
     parts = []
     for glyph, pos in zip(buf.glyph_infos, buf.glyph_positions):
