@@ -3,29 +3,38 @@ import unicodedata
 from reportlab.pdfbase.indic import _prepare
 
 
-def _encode(shaper, allocate, line):
+def _validate(word):
+    if not word or not any(unicodedata.bidirectional(c) == 'AL' for c in word):
+        raise ValueError('Expected Arabic words separated by single spaces')
+    if not all(c in '\u200c\u200d' or
+               (0x600 <= ord(c) <= 0x6ff and
+                unicodedata.category(c) in ('Lo', 'Lm', 'Mn'))
+               for c in word):
+        raise ValueError('Mixed directions and punctuation are outside this PoC')
+
+
+def _shape(shaper, word):
     import uharfbuzz as hb
 
+    buf = hb.Buffer()
+    buf.add_str(word)
+    buf.direction, buf.script, buf.language = 'rtl', 'Arab', 'ar'
+    hb.shape(shaper, buf)
+    parts = []
+    for glyph, pos in zip(buf.glyph_infos, buf.glyph_positions):
+        if not glyph.codepoint:
+            raise ValueError('Missing Arabic glyph')
+        parts.append((glyph.codepoint, pos.x_offset, pos.y_offset, pos.x_advance))
+    width = sum(part[3] for part in parts)
+    if not 0 < width < 30000 or len(parts) > 128:
+        raise ValueError('Run exceeds compound glyph limits')
+    return parts, width
+
+
+def _encode(shaper, allocate, line):
     def word_codes(word):
-        if not word or not any(unicodedata.bidirectional(c) == 'AL' for c in word):
-            raise ValueError('Expected Arabic words separated by single spaces')
-        if not all(c in '\u200c\u200d' or
-                   (0x600 <= ord(c) <= 0x6ff and
-                    unicodedata.category(c) in ('Lo', 'Lm', 'Mn'))
-                   for c in word):
-            raise ValueError('Mixed directions and punctuation are outside this PoC')
-        buf = hb.Buffer()
-        buf.add_str(word)
-        buf.direction, buf.script, buf.language = 'rtl', 'Arab', 'ar'
-        hb.shape(shaper, buf)
-        parts = []
-        for glyph, pos in zip(buf.glyph_infos, buf.glyph_positions):
-            if not glyph.codepoint:
-                raise ValueError('Missing Arabic glyph')
-            parts.append((glyph.codepoint, pos.x_offset, pos.y_offset, pos.x_advance))
-        width = sum(part[3] for part in parts)
-        if not 0 < width < 30000 or len(parts) > 128:
-            raise ValueError('Word exceeds compound glyph limits')
+        _validate(word)
+        parts, width = _shape(shaper, word)
         # HarfBuzz already returned the outlines in visual order. The leftmost
         # cell paints the word. Empty cells carry the remaining source text.
         result = []
@@ -60,5 +69,40 @@ def drawArabicRight(canvas, font, codes, right, baseline, size):
         for code in codes:
             x -= font.stringWidth(code, size)
             canvas.drawString(x, baseline, code)
+    finally:
+        canvas.restoreState()
+
+
+def _encode_line(shaper, allocate, line):
+    for word in line.split(' '):
+        _validate(word)
+    # Limit the ToUnicode destination to 512 bytes in UTF-16BE.
+    if len(line.encode('utf-16-be')) > 512:
+        raise ValueError('Line exceeds ToUnicode mapping limits')
+    parts, width = _shape(shaper, line)
+    return allocate(line, parts, width)
+
+
+def prepareArabicLines(name, filename, lines):
+    """Return a font and one compound code per short Arabic-only line."""
+    return _prepare(None, name, filename, lines, encode_run=_encode_line)
+
+
+def drawArabicLine(canvas, font, code, right, baseline, size):
+    """Expose the logical line to readers using either ActualText or ToUnicode."""
+    if len(code) != 1 or ord(code) not in font.logical:
+        raise ValueError('Expected one prepared line code')
+    source = font.logical[ord(code)]
+    if isinstance(source, int):
+        source = chr(source)
+    actual = source.encode('utf-16-be').hex()
+    canvas.saveState()
+    try:
+        canvas.setFont(font.fontName, size)
+        canvas.addLiteral('/Span << /ActualText <FEFF%s> >> BDC' % actual)
+        try:
+            canvas.drawRightString(right, baseline, code)
+        finally:
+            canvas.addLiteral('EMC')
     finally:
         canvas.restoreState()

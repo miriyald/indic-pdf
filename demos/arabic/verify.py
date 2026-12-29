@@ -1,9 +1,34 @@
-"""Check the logical-order PoC after running probe.py. Include tests on PYTHONPATH."""
+"""Check the word and line PoCs after running probe.py. Include tests on PYTHONPATH."""
 import json
 import sys
 from probe import FONTS, LINES, SIZE, Path, fitz, os
 from PIL import Image, ImageDraw, ImageFont
 from indic_visual import mismatch
+
+
+def verify_line(folder):
+    data = json.loads((folder/'extraction.json').read_text())['line']
+    if data['search'] != [[True]*len(LINES)] * len(FONTS):
+        raise AssertionError('Line-mode MuPDF search failed')
+    for reader in ('MuPDF', 'PDFium', 'pypdf'):
+        if [s.splitlines() for s in data['readers'][reader]] != [LINES]*len(FONTS):
+            raise AssertionError(reader + ' line mismatch')
+    # Diagnostic for Poppler 25.03.0 on this file only. Never apply to
+    # arbitrary RTL text: the word-based PDF uses the opposite ordering.
+    for reader in ('layout-default', 'raw'):
+        pages = data['readers'][reader]
+        if len(pages) != len(FONTS):
+            raise AssertionError(reader + ' page count')
+        for page in pages:
+            rows = [s for s in page.splitlines() if s]
+            if rows == LINES:
+                continue
+            if not all(s.startswith('\u202b') and s.endswith('\u202c') for s in rows):
+                raise AssertionError(reader + ' unexpected bidi controls')
+            if [s[1:-1][::-1] for s in rows] != LINES:
+                raise AssertionError(reader + ' contains more than a direction change')
+            print(reader, 'native extraction differs, reversed payload check passed')
+    check_ink(folder/'line.pdf')
 
 
 def verify(folder):
@@ -18,7 +43,14 @@ def verify(folder):
     if len(pages) != len(FONTS) or any(
             [s for s in page.split('\n') if s] not in (wrapped, LINES) for page in pages):
         raise AssertionError('Default Poppler content changed beyond known wrappers')
-    with fitz.open(folder/'logical.pdf') as doc:
+    check_ink(folder/'logical.pdf')
+    verify_line(folder)
+
+
+def check_ink(filename):
+    with fitz.open(filename) as doc:
+        if len(doc) != len(FONTS):
+            raise AssertionError('Unexpected PDF page count')
         for page, family in zip(doc, FONTS):
             path = Path(os.environ['INDIC_FONT_DIR']) / (family+'-Regular.ttf')
             font = ImageFont.truetype(str(path), SIZE*4, layout_engine=ImageFont.Layout.RAQM)

@@ -96,7 +96,7 @@ def makeToUnicodeCMap(fontname, subset):
         "<00> <%02X>" % (len(subset) - 1),
         "endcodespacerange",
         "%d beginbfchar" % len(subset)
-        ] + ["<%02X> <%s>" % (i, chr(v).encode('utf-16-be').hex().upper())
+        ] + ["<%02X> <%s>" % (i, (v if isinstance(v, str) else chr(v)).encode('utf-16-be').hex().upper())
              for i, v in enumerate(subset)] + [
         "endbfchar",
         "endcmap",

@@ -1,11 +1,30 @@
 # Arabic word-level experiment
 
-Open logical.pdf first. Page one uses Noto Sans Arabic, page two uses Noto
+Open line.pdf first. Compare logical.pdf for the earlier word-based output. Page one uses Noto Sans Arabic, page two uses Noto
 Naskh Arabic. Both use the same 14 source lines in source.txt. Compare the
 unmodified text, especially the last two lines, which swap the order of two
 combining marks. The source also contains ZWJ, ZWNJ, tatweel and lam-alef.
 
-## Approach
+## Short-line experiment
+
+For Arabic-only lines, prepareArabicLines shapes a complete line, including
+spaces, in context. It maps a single compound glyph to a Unicode sequence in
+ToUnicode. drawArabicLine emits the same source via ActualText. One code per
+line reduces selection granularity, limits reuse, and can increase file size.
+Do not use it for long paragraphs. The PoC caps each line at 128 shaped glyphs,
+a total advance below 30000 font units and 512 UTF-16BE bytes.
+
+On the 28 line/font pairs, line.pdf preserved each line exactly in PyMuPDF
+1.26.6, pypdf 6.21.4 and pypdfium2 5.13.0 after splitting line endings.
+The earlier logical.pdf yielded split text in pypdf and missing characters
+in PDFium. Native Poppler 25.03.0 extraction still fails on line.pdf. Both
+default and raw modes produce complete lines wrapped in U+202B and U+202C
+with the payload reversed. Only for this controlled experiment, verify.py
+checks that removing those wrappers and reversing each payload recovers the
+source. This is a diagnostic, not a general RTL repair. Neither strategy
+is universally lossless. Compare extraction.json before selecting an API.
+
+## Word approach
 
 Shape each word as a contextual RTL run. Build one compound outline from the
 HarfBuzz output. Attach it to the last logical character, positioned at the
@@ -37,7 +56,7 @@ use HarfBuzz. Viewer clipboard behavior and accessibility are unverified.
 
 ## Run from the repository root
 
-Install fontTools, uharfbuzz, PyMuPDF, Pillow with libraqm, and Poppler.
+Install pypdf, pypdfium2, fontTools, uharfbuzz, PyMuPDF, Pillow with libraqm, and Poppler.
 Use static NotoSansArabic-Regular.ttf and NotoNaskhArabic-Regular.ttf from
 https://github.com/notofonts/noto-fonts/tree/main/hinted/ttf in one directory.
 
@@ -48,8 +67,8 @@ python demos/arabic/probe.py output > results.txt
 python demos/arabic/verify.py output
 ```
 
-The verifier checks logical.pdf rendering, exact MuPDF page text, searches
-and default Poppler content with known wrappers allowed. Raw Poppler remains
+The verifier checks both PDFs for rendering, exact MuPDF page text, searches
+and the documented reader-specific Poppler results. Raw Poppler remains
 diagnostic. This proof of concept accepts Arabic words separated by single
 ASCII spaces. Mixed scripts, punctuation, numbers, paragraph bidi, automatic
 wrapping and Urdu remain outside scope. The next experiment should isolate

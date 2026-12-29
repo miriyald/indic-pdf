@@ -97,7 +97,7 @@ def _prepare(profile, name, filename, lines, encode_run=None):
         for table in font['cmap'].tables:
             if table.isUnicode() and table.format in (4, 12):
                 table.cmap[code] = glyphName
-        logical[code] = ord(char)
+        logical[code] = ord(char) if len(char) == 1 else char
         entries[key] = chr(code)
         return entries[key]
 

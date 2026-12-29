@@ -4,8 +4,11 @@ import os
 import subprocess
 from pathlib import Path
 import fitz
+import pypdfium2 as pdfium
+from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics, ttfonts
-from reportlab.pdfbase.arabic_poc import prepareArabic, drawArabicRight
+from reportlab.pdfbase.arabic_poc import (prepareArabic, drawArabicRight,
+                                              prepareArabicLines, drawArabicLine)
 from reportlab.pdfgen.canvas import Canvas
 
 LINES = ['سلام', 'لا', 'لَا', 'العَرَبِيَّة', 'السَّلَامُ عَلَيْكُمْ',
@@ -26,7 +29,8 @@ def build(output, mode):
             pdfmetrics.registerFont(font)
             rows = [ttfonts.shapeStr(line, name, SIZE, force=True) for line in LINES]
         else:
-            font, rows = prepareArabic(name, path, LINES)
+            prepare = prepareArabicLines if mode == 'line' else prepareArabic
+            font, rows = prepare(name, path, LINES)
             pdfmetrics.registerFont(font)
         doc.bookmarkPage(name)
         doc.addOutlineEntry(family, name)
@@ -36,7 +40,9 @@ def build(output, mode):
         for i, row in enumerate(rows):
             y = 792 - 56*i
             doc.line(48, y-21, 512, y-21)
-            if mode in ('logical', 'actualtext'):
+            if mode == 'line':
+                drawArabicLine(doc, font, row, 502, y, SIZE)
+            elif mode in ('logical', 'actualtext'):
                 if mode == 'actualtext':
                     actual = LINES[i].encode('utf-16-be').hex()
                     doc.addLiteral('/Span << /ActualText <FEFF%s> >> BDC' % actual)
@@ -57,13 +63,16 @@ def analyze(folder, mode):
     with fitz.open(path) as doc:
         readers = {'MuPDF': [page.get_text() for page in doc]}
         hits = [[bool(page.search_for(s)) for s in LINES] for page in doc]
+    readers['pypdf'] = [page.extract_text() for page in PdfReader(path).pages]
+    with pdfium.PdfDocument(str(path)) as doc:
+        readers['PDFium'] = [page.get_textpage().get_text_range() for page in doc]
     for option in ['layout-default', 'raw']:
         cmd = ['pdftotext'] + (['-raw'] if option == 'raw' else [])
         readers[option] = subprocess.check_output(cmd+[str(path), '-']).decode().removesuffix('\f').split('\f')
     print(mode, 'MuPDF full-line search', [sum(page) for page in hits])
     for reader, pages in readers.items():
         for family, page in zip(FONTS, pages):
-            rows = [s for s in page.split('\n') if s]
+            rows = [s for s in page.splitlines() if s]
             exact = sum(a == b for a,b in zip(rows, LINES)) if len(rows) == len(LINES) else None
             wrapped = rows == ['\u202b' + s + '\u202c' for s in LINES]
             print(mode, reader, family, 'lines', len(rows), 'exact', exact, 'wrapped', wrapped)
@@ -74,6 +83,6 @@ if __name__ == '__main__':
     import sys
     folder = Path(sys.argv[1])
     folder.mkdir(exist_ok=True, parents=True)
-    data = {mode: analyze(folder, mode) for mode in ['stock', 'visual', 'actualtext', 'logical']}
+    data = {mode: analyze(folder, mode) for mode in ['stock', 'visual', 'actualtext', 'logical', 'line']}
     (folder/'source.txt').write_text('\n'.join(LINES)+'\n', encoding='utf8')
     (folder/'extraction.json').write_text(json.dumps(data, indent=2), encoding='utf8')
