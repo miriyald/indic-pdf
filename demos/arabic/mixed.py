@@ -4,7 +4,7 @@ from ctypes.util import find_library
 from pathlib import Path
 import os
 import sys
-from reportlab.pdfbase.arabic_poc import _prepare, drawArabicLine
+from reportlab.pdfbase.arabic_poc import _prepare, drawArabicWords
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen.canvas import Canvas
 import uharfbuzz as hb
@@ -14,7 +14,7 @@ LINES = ['مرحبا PDF', 'رقم 1234', 'سعر ١٢٣٫٤٥', 'الإصدار
          'שלום PDF', 'גרסה (PDF 2.0)', 'מספר 1234', 'كتاب שלום PDF']
 
 
-def runs(line):
+def layout(line):
     # Ask FriBidi for levels and positions only. HarfBuzz handles shaping
     # and mirroring from logical substrings, not presentation forms.
     lib = ct.CDLL(find_library('fribidi'))
@@ -26,6 +26,17 @@ def runs(line):
     base = ct.c_uint32(lib.fribidi_get_bidi_type(ord('א')))
     if not lib.fribidi_log2vis(chars, n, ct.byref(base), None, order, None, levels):
         raise ValueError('FriBidi failed')
+    return order, levels
+
+
+def separators(line):
+    _, levels = layout(line)
+    return [i for i, ch in enumerate(line) if ch == ' ' and levels[i] == 1]
+
+
+def runs(line):
+    order, levels = layout(line)
+    n = len(line)
     boundaries = [0]
     for i in range(1, n):
         if levels[i] != levels[i-1] or (line[i] != ' ' and line[i-1] == ' '):
@@ -36,7 +47,7 @@ def runs(line):
     return sorted(segments)
 
 
-def encode(shaper, allocate, line):
+def compound(shaper, allocate, line):
     parts = []
     for _, level, source in runs(line):
         buf = hb.Buffer()
@@ -54,6 +65,19 @@ def encode(shaper, allocate, line):
     return allocate(line, parts, width)
 
 
+def encode(shaper, allocate, line):
+    # Preserve embedded LTR phrases as units. Including a level-one space
+    # in the preceding mapping avoids spurious MuPDF line breaks.
+    groups = []
+    start = 0
+    for i in separators(line):
+        groups.append(line[start:i+1])
+        start = i + 1
+    if start < len(line):
+        groups.append(line[start:])
+    return ''.join(compound(shaper, allocate, part) for part in groups)
+
+
 if __name__ == '__main__':
     root = Path(sys.argv[1])/'Mixed'
     root.mkdir(parents=True, exist_ok=True)
@@ -63,7 +87,7 @@ if __name__ == '__main__':
     doc = Canvas(str(root/'words.pdf'),pagesize=(560,860))
     doc.setTitle('Mixed RTL lines')
     for i,code in enumerate(codes):
-        drawArabicLine(doc,font,code,500,780-i*80,24)
+        drawArabicWords(doc,font,code,500,780-i*80,24)
     doc.save()
     (root/'source.txt').write_text('\n'.join(LINES)+'\n',encoding='utf8')
 
@@ -96,3 +120,18 @@ if __name__ == '__main__':
     (root/'mixed.json').write_text(json.dumps(result,indent=2))
     print('Mixed exact pages', [k for k in result if result[k] == LINES],
           'ink',max(rendered), 'search',sum(result['mupdf_find']),sum(result['pdfium_find']))
+
+    # Test ordering independently of punctuation, then report exact failures.
+    for reader in ('MuPDF', 'pypdf', 'PDFium'):
+        lines = result[reader]
+        if [s.partition(' ')[0] for s in lines] != [s.partition(' ')[0] for s in LINES]:
+            raise AssertionError((reader, 'Unexpected row order or missing text', lines))
+        failures = [i for i, pair in enumerate(zip(lines, LINES), 1) if pair[0] != pair[1]]
+        if failures:
+            print(reader, 'non-exact rows', failures)
+            if reader != 'PDFium' or any(
+                    lines[i-1] != LINES[i-1].replace('(', ')') for i in failures):
+                raise AssertionError((reader, failures))
+    if '--strict' in sys.argv and (result['PDFium'] != LINES or
+                                   not all(result['pdfium_find'] + result['mupdf_find'])):
+        raise SystemExit('Mixed extraction or search failed')

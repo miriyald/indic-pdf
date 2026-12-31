@@ -15,7 +15,7 @@ On our files the legacy PDF.js 6.5.438 worker runs bidi on each text chunk even
 when ToUnicode already provides logical order. Negative advances between
 positioned words can flush chunks and lose spaces. The experimental worker
 collects pre-bidi strings inside a direct inline Span with ActualText. It
-only uses those strings if joining them with single spaces reproduces the
+only uses those strings if joining them directly or with single spaces reproduces the
 replacement text exactly, the baseline is consistent, and the span passes
 the RTL and size checks. Otherwise it keeps the stock output. Text item
 positions are retained. Buffering is bounded to handle a span at a batch
@@ -50,11 +50,27 @@ pypdf and Poppler bbox XML. Poppler plain-text direction handling remains
 unresolved. The PDFium highlight center for يا is still outside its word.
 
 The ten mixed lines use FriBidi levels and visual positions with HarfBuzz
-shaping of logical substrings in DejaVu Sans. The compound is line-wide,
+shaping of logical substrings in DejaVu Sans. The generator splits at level-one
+spaces and keeps each separator in the preceding compound. Embedded LTR
+phrases stay together. A whole-line compound previously caused PDFium to
+swap three pairs of rows. Separate space codes caused MuPDF to break two
+rows. All ten rows now retain their order in both engines. The compounds
+can still contain several words,
 so do not infer precise selection geometry. This is a fixed short-line
 experiment, not a paragraph layout engine. MuPDF and pypdf recover all ten.
-PDFium changes line order and mirrors opening parentheses, finding eight of
+PDFium mirrors opening parentheses on rows 4 and 8, finding eight of
 ten queries. MuPDF finds all ten. The full strict reader gate remains open.
+
+Run mixed.py with the output directory followed by --strict to fail on
+any mixed text or search mismatch. The default run reports known differences
+and checks row order separately.
+
+The [PDFium text page implementation](https://github.com/chromium/pdfium/blob/main/core/fpdftext/cpdf_textpage.cpp)
+uses adjacent glyph widths to decide when to sort objects together.
+ProcessMarkedContent also divides an ActualText span into equal character
+widths. This explains why exact search offsets can coexist with a misplaced
+highlight in a proportional font. Treat these as observations about upstream
+code, not a guarantee for every bundled viewer version.
 
 ## Reproduce
 

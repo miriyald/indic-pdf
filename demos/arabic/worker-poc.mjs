@@ -24,9 +24,11 @@ edit('    function runBidiTransform(textChunk) {', String.raw`
       if (!scope.words.every((w,i) => w.length > 0 &&
           Math.abs(chunks[i].transform[5] - chunks[0].transform[5]) < 0.01)) return;
       const actual = stringToPDFString(scope.value);
-      if (actual !== scope.words.join(" ")) return;
+      // Mixed compounds already carry their trailing RTL separator.
+      const separator = actual === scope.words.join("") ? "" : " ";
+      if (actual !== scope.words.join(separator)) return;
       for (let i=0; i<chunks.length; i++) {
-        chunks[i].str = scope.words[i] + (i+1 < chunks.length ? " " : "");
+        chunks[i].str = scope.words[i] + (i+1 < chunks.length ? separator : "");
         chunks[i].dir = "rtl";
       }
     }
